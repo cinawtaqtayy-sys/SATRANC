@@ -1,0 +1,330 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "An inter-class chess tournament room created by a class with a unique 6-character code.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$",
+          "description": "6-character uppercase alphanumeric room code matching document ID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50,
+          "description": "Display title of the tournament room."
+        },
+        "hostClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Class name that created the room (e.g., 9-A)."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase UID of the room creator."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Display name of the room creator."
+        },
+        "timeControlSeconds": {
+          "type": "integer",
+          "description": "Time control base seconds per player (0 for unlimited)."
+        },
+        "incrementSeconds": {
+          "type": "integer",
+          "description": "Fischer increment seconds per move."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "active", "finished"],
+          "description": "Tournament lifecycle status."
+        },
+        "participantCount": {
+          "type": "integer",
+          "description": "Number of registered players in the room (max 64)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "hostClass",
+        "hostUid",
+        "hostName",
+        "timeControlSeconds",
+        "incrementSeconds",
+        "status",
+        "participantCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "A participant representing a class inside a tournament room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Participant Firebase UID matching document ID."
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$",
+          "description": "Parent room ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Player display name."
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Player class label (e.g., 9-B)."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Number of wins in this room."
+        },
+        "draws": {
+          "type": "integer",
+          "description": "Number of draws in this room."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Number of losses in this room."
+        },
+        "points": {
+          "type": "integer",
+          "description": "Tournament points (3 per win, 1 per draw)."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when player joined."
+        }
+      },
+      "required": [
+        "uid",
+        "roomId",
+        "displayName",
+        "className",
+        "wins",
+        "draws",
+        "losses",
+        "points",
+        "joinedAt"
+      ]
+    },
+    "RoomMatch": {
+      "title": "RoomMatch",
+      "description": "A live chess match between two players in a tournament room.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$",
+          "description": "Parent room ID."
+        },
+        "whiteUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "White player UID."
+        },
+        "whiteName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "White player display name."
+        },
+        "whiteClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "White player class."
+        },
+        "blackUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Black player UID (empty while waiting)."
+        },
+        "blackName": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Black player display name."
+        },
+        "blackClass": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Black player class."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "playing",
+            "checkmate",
+            "stalemate",
+            "draw_repetition",
+            "draw_fifty",
+            "draw_insufficient",
+            "draw_agreement",
+            "resigned"
+          ],
+          "description": "Current match status."
+        },
+        "winnerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Winner UID or empty string for draw/unfinished."
+        },
+        "turn": {
+          "type": "string",
+          "enum": ["w", "b"],
+          "description": "Active color to move."
+        },
+        "historyUci": {
+          "type": "array",
+          "description": "Bounded list of UCI move strings (max 300)."
+        },
+        "lastMoveUci": {
+          "type": "string",
+          "maxLength": 5,
+          "description": "Latest move in UCI notation."
+        },
+        "drawOfferBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID offering a draw, or empty string."
+        },
+        "resultsRecorded": {
+          "type": "boolean",
+          "description": "Whether match outcome points have been recorded."
+        },
+        "whiteRecorded": {
+          "type": "boolean",
+          "description": "Whether white player score was updated."
+        },
+        "blackRecorded": {
+          "type": "boolean",
+          "description": "Whether black player score was updated."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of match creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest move or update."
+        }
+      },
+      "required": [
+        "roomId",
+        "whiteUid",
+        "whiteName",
+        "whiteClass",
+        "blackUid",
+        "blackName",
+        "blackClass",
+        "status",
+        "winnerUid",
+        "turn",
+        "historyUci",
+        "lastMoveUci",
+        "drawOfferBy",
+        "resultsRecorded",
+        "whiteRecorded",
+        "blackRecorded",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserRoomRef": {
+      "title": "UserRoomRef",
+      "description": "User-scoped index entry of tournament rooms the user has created or joined.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$",
+          "description": "Referenced room code."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50,
+          "description": "Room title snapshot."
+        },
+        "hostClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Host class snapshot."
+        },
+        "myClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "User's chosen class in that room."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user joined."
+        }
+      },
+      "required": ["roomId", "title", "hostClass", "myClass", "joinedAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Tournament room metadata keyed by 6-character alphanumeric room code."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Registered participants and their points inside a room, keyed by Firebase UID."
+    },
+    "/rooms/{roomId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/RoomMatch" },
+      "description": "Live multiplayer chess matches between participants in a room."
+    },
+    "/userRooms/{userId}/joined/{roomId}": {
+      "schema": { "$ref": "#/entities/UserRoomRef" },
+      "description": "Per-user list of joined or hosted tournament rooms."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Satranç",
+  "description": "Bilgisayara karşı veya iki kişilik oynanabilen klasik satranç oyunu. Akıllı yapay zeka rakip, hamle geçmişi, zamanlayıcı ve ses efektleri içerir.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

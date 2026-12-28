@@ -1,0 +1,373 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Safety Net: Default deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Reusable Hardened Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isRoomMember(roomId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid));
+    }
+
+    function isTerminalMatchStatus(status) {
+      return status in [
+        'checkmate',
+        'stalemate',
+        'draw_repetition',
+        'draw_fifty',
+        'draw_insufficient',
+        'draw_agreement',
+        'resigned'
+      ];
+    }
+
+    function isValidMatchStatus(status) {
+      return status == 'waiting' || status == 'playing' || isTerminalMatchStatus(status);
+    }
+
+    // ---- Validation Blueprints (called on both create and update) ----
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll([
+          'code', 'title', 'hostClass', 'hostUid', 'hostName',
+          'timeControlSeconds', 'incrementSeconds', 'status',
+          'participantCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'title', 'hostClass', 'hostUid', 'hostName',
+          'timeControlSeconds', 'incrementSeconds', 'status',
+          'participantCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidRoomCode(data.code)
+        && data.code == roomId
+        && isValidStr(data.title, 2, 50)
+        && isValidStr(data.hostClass, 1, 24)
+        && isValidId(data.hostUid)
+        && isValidStr(data.hostName, 1, 40)
+        && data.timeControlSeconds in [0, 180, 300, 600, 900]
+        && data.incrementSeconds in [0, 2, 3, 10]
+        && data.status in ['open', 'active', 'finished']
+        && data.participantCount is int && data.participantCount >= 1 && data.participantCount <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomPlayer(data, roomId, playerId) {
+      return data.keys().hasAll([
+          'uid', 'roomId', 'displayName', 'className',
+          'wins', 'draws', 'losses', 'points', 'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'roomId', 'displayName', 'className',
+          'wins', 'draws', 'losses', 'points', 'joinedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == playerId
+        && isValidRoomCode(data.roomId)
+        && data.roomId == roomId
+        && isValidStr(data.displayName, 1, 40)
+        && isValidStr(data.className, 1, 24)
+        && isNonNegInt(data.wins, 500)
+        && isNonNegInt(data.draws, 500)
+        && isNonNegInt(data.losses, 500)
+        && isNonNegInt(data.points, 2000)
+        && data.points == (data.wins * 3 + data.draws)
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidRoomMatch(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'whiteUid', 'whiteName', 'whiteClass',
+          'blackUid', 'blackName', 'blackClass',
+          'status', 'winnerUid', 'turn', 'historyUci',
+          'lastMoveUci', 'drawOfferBy', 'resultsRecorded',
+          'whiteRecorded', 'blackRecorded', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'whiteUid', 'whiteName', 'whiteClass',
+          'blackUid', 'blackName', 'blackClass',
+          'status', 'winnerUid', 'turn', 'historyUci',
+          'lastMoveUci', 'drawOfferBy', 'resultsRecorded',
+          'whiteRecorded', 'blackRecorded', 'createdAt', 'updatedAt'
+        ])
+        && isValidRoomCode(data.roomId)
+        && data.roomId == roomId
+        && isValidId(data.whiteUid)
+        && isValidStr(data.whiteName, 1, 40)
+        && isValidStr(data.whiteClass, 1, 24)
+        && data.blackUid is string && data.blackUid.size() <= 128
+        && (data.blackUid == '' || isValidId(data.blackUid))
+        && data.blackName is string && data.blackName.size() <= 40
+        && data.blackClass is string && data.blackClass.size() <= 24
+        && isValidMatchStatus(data.status)
+        && data.winnerUid is string && data.winnerUid.size() <= 128
+        && (data.winnerUid == '' || data.winnerUid == data.whiteUid || data.winnerUid == data.blackUid)
+        && data.turn in ['w', 'b']
+        && data.historyUci is list
+        && data.historyUci.size() <= 300
+        && (data.historyUci.size() == 0 || (data.historyUci[0] is string && data.historyUci[0].size() >= 4 && data.historyUci[0].size() <= 5))
+        && data.lastMoveUci is string && data.lastMoveUci.size() <= 5
+        && data.drawOfferBy is string && data.drawOfferBy.size() <= 128
+        && (data.drawOfferBy == '' || data.drawOfferBy == data.whiteUid || data.drawOfferBy == data.blackUid)
+        && data.resultsRecorded is bool
+        && data.whiteRecorded is bool
+        && data.blackRecorded is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserRoomRef(data, roomId) {
+      return data.keys().hasAll(['roomId', 'title', 'hostClass', 'myClass', 'joinedAt'])
+        && data.keys().hasOnly(['roomId', 'title', 'hostClass', 'myClass', 'joinedAt'])
+        && isValidRoomCode(data.roomId)
+        && data.roomId == roomId
+        && isValidStr(data.title, 2, 50)
+        && isValidStr(data.hostClass, 1, 24)
+        && isValidStr(data.myClass, 1, 24)
+        && data.joinedAt is timestamp;
+    }
+
+    // ---- /rooms/{roomId} ----
+    match /rooms/{roomId} {
+      // Single-doc lookup by exact 6-char room code (no blanket list allowed)
+      allow get: if isSignedIn() && isValidRoomCode(roomId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomId)
+        && isValidRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().participantCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomId)
+        && isValidRoom(incoming(), roomId)
+        && incoming().code == existing().code
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Host updates room status while not finished
+          (
+            existing().hostUid == request.auth.uid
+            && existing().status != 'finished'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          ||
+          // Action 2: Joining player atomically increments participantCount by 1
+          (
+            existing().status != 'finished'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['participantCount', 'updatedAt'])
+            && incoming().participantCount == existing().participantCount + 1
+            && !exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if false;
+
+      // ---- /rooms/{roomId}/players/{playerId} ----
+      match /players/{playerId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId)
+          && (playerId == request.auth.uid || isRoomMember(roomId));
+        allow list: if isRoomMember(roomId);
+
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isValidRoomPlayer(incoming(), roomId, playerId)
+          && incoming().wins == 0
+          && incoming().draws == 0
+          && incoming().losses == 0
+          && incoming().points == 0
+          && incoming().joinedAt == request.time
+          && existsAfter(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow update: if isSignedIn()
+          && isValidRoomCode(roomId)
+          && isValidId(playerId)
+          && playerId == request.auth.uid
+          && isValidRoomPlayer(incoming(), roomId, playerId)
+          && incoming().uid == existing().uid
+          && incoming().roomId == existing().roomId
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            // Action 1: Update own class/display name
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'className'])
+            ||
+            // Action 2: Record at most +1 win, draw, or loss atomically
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['wins', 'draws', 'losses', 'points'])
+              && (
+                (incoming().wins == existing().wins + 1 && incoming().draws == existing().draws && incoming().losses == existing().losses)
+                || (incoming().draws == existing().draws + 1 && incoming().wins == existing().wins && incoming().losses == existing().losses)
+                || (incoming().losses == existing().losses + 1 && incoming().wins == existing().wins && incoming().draws == existing().draws)
+              )
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // ---- /rooms/{roomId}/matches/{matchId} ----
+      match /matches/{matchId} {
+        allow get: if isRoomMember(roomId) && isValidId(matchId);
+        allow list: if isRoomMember(roomId);
+
+        allow create: if isRoomMember(roomId)
+          && isValidId(matchId)
+          && isValidRoomMatch(incoming(), roomId)
+          && incoming().whiteUid == request.auth.uid
+          && incoming().blackUid == ''
+          && incoming().blackName == ''
+          && incoming().blackClass == ''
+          && incoming().status == 'waiting'
+          && incoming().winnerUid == ''
+          && incoming().turn == 'w'
+          && incoming().historyUci.size() == 0
+          && incoming().lastMoveUci == ''
+          && incoming().drawOfferBy == ''
+          && incoming().resultsRecorded == false
+          && incoming().whiteRecorded == false
+          && incoming().blackRecorded == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isRoomMember(roomId)
+          && isValidId(matchId)
+          && isValidRoomMatch(incoming(), roomId)
+          && incoming().roomId == existing().roomId
+          && incoming().whiteUid == existing().whiteUid
+          && incoming().whiteName == existing().whiteName
+          && incoming().whiteClass == existing().whiteClass
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Join waiting match as Black
+            (
+              existing().status == 'waiting'
+              && request.auth.uid != existing().whiteUid
+              && incoming().blackUid == request.auth.uid
+              && incoming().status == 'playing'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['blackUid', 'blackName', 'blackClass', 'status', 'updatedAt'])
+            )
+            ||
+            // Action 2: Submit a move on your own turn while match is playing
+            (
+              existing().status == 'playing'
+              && (
+                (existing().turn == 'w' && request.auth.uid == existing().whiteUid && incoming().turn == 'b')
+                || (existing().turn == 'b' && request.auth.uid == existing().blackUid && incoming().turn == 'w')
+              )
+              && incoming().historyUci.size() == existing().historyUci.size() + 1
+              && (incoming().status == 'playing' || isTerminalMatchStatus(incoming().status))
+              && incoming().drawOfferBy == ''
+              && incoming().diff(existing()).affectedKeys().hasOnly(['historyUci', 'lastMoveUci', 'turn', 'status', 'winnerUid', 'drawOfferBy', 'updatedAt'])
+            )
+            ||
+            // Action 3: Offer or cancel draw while playing
+            (
+              existing().status == 'playing'
+              && (request.auth.uid == existing().whiteUid || request.auth.uid == existing().blackUid)
+              && (incoming().drawOfferBy == request.auth.uid || incoming().drawOfferBy == '')
+              && incoming().diff(existing()).affectedKeys().hasOnly(['drawOfferBy', 'updatedAt'])
+            )
+            ||
+            // Action 4: Accept opponent's draw offer
+            (
+              existing().status == 'playing'
+              && existing().drawOfferBy != ''
+              && existing().drawOfferBy != request.auth.uid
+              && (request.auth.uid == existing().whiteUid || request.auth.uid == existing().blackUid)
+              && incoming().status == 'draw_agreement'
+              && incoming().winnerUid == ''
+              && incoming().drawOfferBy == ''
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerUid', 'drawOfferBy', 'updatedAt'])
+            )
+            ||
+            // Action 5: Resign active match
+            (
+              existing().status == 'playing'
+              && (request.auth.uid == existing().whiteUid || request.auth.uid == existing().blackUid)
+              && incoming().status == 'resigned'
+              && incoming().winnerUid == (request.auth.uid == existing().whiteUid ? existing().blackUid : existing().whiteUid)
+              && incoming().drawOfferBy == ''
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerUid', 'drawOfferBy', 'updatedAt'])
+            )
+            ||
+            // Action 6: Record own score flag ONCE after terminal state (game data locked)
+            (
+              isTerminalMatchStatus(existing().status)
+              && request.auth.uid == existing().whiteUid
+              && existing().whiteRecorded == false
+              && incoming().whiteRecorded == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['whiteRecorded', 'resultsRecorded', 'updatedAt'])
+              && incoming().resultsRecorded == (existing().blackRecorded == true)
+            )
+            ||
+            (
+              isTerminalMatchStatus(existing().status)
+              && request.auth.uid == existing().blackUid
+              && existing().blackRecorded == false
+              && incoming().blackRecorded == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['blackRecorded', 'resultsRecorded', 'updatedAt'])
+              && incoming().resultsRecorded == (existing().whiteRecorded == true)
+            )
+          );
+
+        allow delete: if isRoomMember(roomId)
+          && isValidId(matchId)
+          && existing().status == 'waiting'
+          && existing().whiteUid == request.auth.uid;
+      }
+    }
+
+    // ---- /userRooms/{userId}/joined/{roomId} ----
+    match /userRooms/{userId}/joined/{roomId} {
+      allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid && isValidRoomCode(roomId);
+      allow list: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
+      allow create, update: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidRoomCode(roomId)
+        && isValidUserRoomRef(incoming(), roomId)
+        && incoming().joinedAt == request.time
+        && existsAfter(/databases/$(database)/documents/rooms/$(roomId));
+      allow delete: if isSignedIn() && isValidId(userId) && userId == request.auth.uid && isValidRoomCode(roomId);
+    }
+  }
+}
